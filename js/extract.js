@@ -58,6 +58,7 @@
         const val = new Float64Array(nAlong);
         const sat = new Float64Array(nAlong);
         const pos = new Float64Array(nAlong);
+        const rgb = new Uint8ClampedArray(nAlong * nAcross * 3);   // グラフの上に並べる帯の画素
         let outside = 0;
 
         for (let i = 0; i < nAlong; i++) {
@@ -75,6 +76,8 @@
                 const r = data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11;
                 const g = data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11;
                 const b = data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11;
+                const k = (i * nAcross + j) * 3;
+                rgb[k] = r; rgb[k + 1] = g; rgb[k + 2] = b;
                 sum += weigh(r, g, b);
                 // 白飛び：最も近い画素のどれかの色が 250 以上
                 const near = (ay < 0.5 ? (ax < 0.5 ? i00 : i10) : (ax < 0.5 ? i01 : i11));
@@ -91,11 +94,20 @@
         // 位置が小さい順に並べる（範囲が逆向きに置かれても同じ結果にする）
         let rising = 0;
         for (let i = 1; i < nAlong; i++) rising += pos[i] > pos[i - 1] ? 1 : -1;
-        if (rising < 0) { pos.reverse(); val.reverse(); sat.reverse(); }
+        let strip = rgb;
+        if (rising < 0) {
+            pos.reverse(); val.reverse(); sat.reverse();
+            strip = new Uint8ClampedArray(rgb.length);
+            const row = nAcross * 3;
+            for (let i = 0; i < nAlong; i++) strip.set(rgb.subarray(i * row, (i + 1) * row), (nAlong - 1 - i) * row);
+        }
         let monotonic = true;
         for (let i = 1; i < nAlong; i++) if (!(pos[i] > pos[i - 1])) { monotonic = false; break; }
 
-        return { pos, val, sat, monotonic, outsideRatio: outside / (nAlong * nAcross) };
+        return {
+            pos, val, sat, monotonic, outsideRatio: outside / (nAlong * nAcross),
+            strip: { pos, rgb: strip, nAlong, nAcross }
+        };
     };
 
     // 2 つの分布を、共通の位置（1 px 刻み）に並べ直す

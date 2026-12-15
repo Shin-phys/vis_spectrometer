@@ -18,6 +18,8 @@
     <script src="js/roi.js" defer></script>
     <script src="js/calibration.js" defer></script>
     <script src="js/chart.js" defer></script>
+    <script src="js/strip.js" defer></script>
+    <script src="js/guide.js" defer></script>
     <script src="js/main.js" defer></script>
 </head>
 
@@ -136,6 +138,7 @@
                     <button id="add-point-btn" class="accent-btn" type="button">＋ グラフの山をクリックして追加</button>
                     <button id="add-manual-btn" class="secondary-btn small" type="button">＋ 数値で追加</button>
                 </div>
+                <button id="guide-toggle" class="secondary-btn small guide-toggle" type="button">蛍光灯の見本を表示</button>
                 <table class="calib-table">
                     <thead>
                         <tr>
@@ -148,7 +151,7 @@
                     </thead>
                     <tbody id="calib-rows"></tbody>
                 </table>
-                <p class="empty" id="calib-empty">まだ点がありません。蛍光灯なら 435.8 nm（青）と 546.1 nm（緑）の山がわかりやすい。</p>
+                <p class="empty" id="calib-empty">まだ点がありません。蛍光灯なら 435.8 nm（青紫）・546.1 nm（緑）・611.6 nm（赤）の山がわかりやすい。</p>
                 <label class="check"><input type="checkbox" id="calib-order"> 2 次式で校正する（3 点以上のとき）</label>
                 <p class="calib-status" id="calib-status"></p>
                 <button id="clear-calib-btn" class="secondary-btn small" type="button">校正を消す</button>
@@ -179,15 +182,39 @@
                     <div class="summary" id="summary"></div>
                 </div>
                 <div class="pick-banner hidden" id="pick-banner">
-                    <span>校正に使う輝線（山）をグラフ上でクリック／タップ。近くの頂上に自動で合わせます。</span>
+                    <span>校正に使う輝線（山）を、グラフか上の帯でクリック／タップ。近くの頂上に自動で合わせます。</span>
                     <button id="pick-cancel" type="button">やめる</button>
                 </div>
-                <div class="chart-wrap" id="chart-wrap">
-                    <canvas id="spectrum-chart"></canvas>
+                <!-- 蛍光灯の見本（校正のときに開く） -->
+                <div class="guide hidden" id="guide">
+                    <div class="guide-head">
+                        <strong>蛍光灯の見本</strong>
+                        <span class="guide-sub">★ はおすすめ。線をタップすると波長が入ります</span>
+                        <button id="guide-close" class="icon-btn" type="button" aria-label="見本を閉じる">×</button>
+                    </div>
+                    <div class="guide-scroll">
+                        <div class="guide-body">
+                            <img src="assets/fluorescent-sample.jpg" alt="蛍光灯のスペクトルの見本（左が紫、右が赤）" draggable="false">
+                            <div class="guide-marks" id="guide-marks"></div>
+                        </div>
+                    </div>
+                    <p class="guide-target" id="guide-target"></p>
+                    <p class="note">
+                        見本といま解析している写真とでは、撮り方（距離・向き・カメラ）が違うことがあるので、位置ではなく<b>色と並び方</b>で、下の帯やグラフと見比べてください。
+                        緑の線は 543.5 nm（蛍光体）と重なるため 1〜2 nm ずれることがあります。黄〜橙に細い線が数本並ぶ部分は、どの線か決めにくいので校正には使いません。
+                    </p>
+                </div>
+                <!-- 上段：解析した範囲の写真（横軸をグラフとそろえる）、下段：グラフ -->
+                <div class="chart-stack" id="chart-stack">
+                    <canvas id="strip-canvas" class="strip hidden" aria-label="解析した範囲の写真（グラフの横軸とそろえてある）"></canvas>
+                    <div class="chart-wrap">
+                        <canvas id="spectrum-chart"></canvas>
+                    </div>
                 </div>
                 <ul class="warnings" id="warnings"></ul>
                 <div class="toolbar">
-                    <span class="tool-note">ドラッグで範囲を拡大（Shift＋ドラッグで移動、スマホは 2 本指）</span>
+                    <span class="tool-note">グラフをドラッグで拡大（Shift＋ドラッグで移動、スマホは 2 本指）。上の帯はグラフと同じ横軸です</span>
+                    <label class="check inline"><input type="checkbox" id="bright-strip" checked> 帯を明るく表示</label>
                     <button id="zoom-in-btn" class="secondary-btn small" type="button">拡大</button>
                     <button id="zoom-out-btn" class="secondary-btn small" type="button">縮小</button>
                     <button id="reset-zoom-btn" class="secondary-btn small" type="button">全体表示</button>
@@ -206,7 +233,8 @@
             <li><strong>測定の種類</strong>を選ぶ。初めては「発光スペクトル」で蛍光灯を撮った写真を使い、波長の校正をする。</li>
             <li><strong>写真</strong>を選ぶ（JPEG・PNG・HEIC）。スマホではその場で撮影もできる。</li>
             <li>写真の上の<strong>枠</strong>をスペクトルに重ねる。枠を動かすと、結果のグラフがすぐ更新される。</li>
-            <li><strong>波長の校正</strong>：「＋ グラフの山をクリックして追加」を押し、グラフの輝線をクリックして波長を入力する（2 本以上）。校正はこのブラウザに保存され、次回も使われる。</li>
+            <li><strong>波長の校正</strong>：「＋ グラフの山をクリックして追加」を押し、グラフ（または上の帯）の輝線をクリックする。開いた蛍光灯の見本で同じ色の線をタップすると波長が入る（数値で入力してもよい）。2 本以上で校正できる。校正はこのブラウザに保存され、次回も使われる。</li>
+            <li>結果のグラフの上には、解析した範囲の写真が<strong>帯</strong>になって並ぶ。横軸はグラフと同じなので、どの山が写真のどの線かがわかる。</li>
             <li><strong>吸光度</strong>：参照（水などのブランク）を通した光 I₀ と、試料を通した光 I から A = −log₁₀(I / I₀) を計算する。参照が暗すぎる位置は計算しない（グラフが途切れる）。</li>
             <li><strong>保存</strong>：CSV（表計算ソフトで開ける）か、グラフの画像で保存する。</li>
         </ol>
