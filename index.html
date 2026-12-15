@@ -4,127 +4,217 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>オンライン分光光度計 - Online Spectrophotometer</title>
-    <!-- Chart.js & Zoom Plugin -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
-    <!-- OpenCV.js (using jsdelivr to avoid docs.opencv.org CORS/COEP issues) -->
-    <script src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.9.0-release.3/dist/opencv.js" async></script>
-    <!-- heic2any for HEIC support -->
-    <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <title>可視分光スペクトル解析 - Spectrum Analyzer</title>
+    <meta name="description" content="分光器で撮ったスペクトルの写真から、強度・吸光度のグラフを作る Web アプリ">
+    <link rel="stylesheet" href="css/style.css">
+    <!-- グラフ（Chart.js と拡大・縮小のプラグイン） -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js" defer></script>
+    <!-- アプリ本体（順番どおりに読み込む） -->
+    <script src="js/util.js" defer></script>
+    <script src="js/state.js" defer></script>
+    <script src="js/extract.js" defer></script>
+    <script src="js/roi.js" defer></script>
+    <script src="js/calibration.js" defer></script>
+    <script src="js/chart.js" defer></script>
+    <script src="js/main.js" defer></script>
 </head>
 
 <body>
-    <header>
-        <div class="header-container">
-            <h1>Spectrum Analyzer</h1>
-            <div class="theme-toggle">
-                <button id="theme-btn" aria-label="テーマ切り替え">🌙</button>
+    <header class="app-header">
+        <div class="header-inner">
+            <h1>可視分光スペクトル解析</h1>
+            <div class="header-actions">
+                <button id="help-btn" class="ghost-btn" type="button">使い方</button>
+                <button id="theme-btn" class="ghost-btn icon" type="button" aria-label="明るさの切り替え">🌙</button>
             </div>
         </div>
+        <ol class="steps" aria-label="手順">
+            <li data-step="1">測定の種類</li>
+            <li data-step="2">写真</li>
+            <li data-step="3">範囲</li>
+            <li data-step="4">波長の校正</li>
+            <li data-step="5">保存</li>
+        </ol>
     </header>
 
-    <main>
-        <div class="controls-panel">
-            <section class="mode-selection card">
-                <h2>解析設定</h2>
-                <div class="setting-group">
-                    <label for="mode-select">解析モード:</label>
-                    <select id="mode-select">
-                        <option value="single">モード1: 単一スペクトル解析（強度）</option>
-                        <option value="same-image">モード2: 同一画像内 Ref/Sam 解析（吸光度）</option>
-                        <option value="diff-image">モード3: 別画像間 Ref/Sam 解析（吸光度）</option>
-                    </select>
-                </div>
-                <div class="setting-group">
-                    <label for="direction-select">波長の方向 (スリット方向):</label>
-                    <select id="direction-select">
-                        <option value="horizontal">水平（左 ←→ 右）</option>
-                        <option value="vertical">垂直（上 ←→ 下）</option>
-                    </select>
-                </div>
-                <div class="setting-group">
-                    <label for="shape-select">範囲設定モード:</label>
-                    <select id="shape-select">
-                        <option value="rect">パターン1: 矩形＋回転（斜め対応・対称中心拡大）</option>
-                        <option value="free">パターン2: 自由変形 (4隅を独立して移動)</option>
-                    </select>
+    <main class="layout">
+        <div class="col col-left">
+            <!-- ① 測定の種類 -->
+            <section class="card" id="card-mode">
+                <h2><span class="num">1</span>測定の種類</h2>
+                <div class="mode-list" role="radiogroup">
+                    <label class="mode-option">
+                        <input type="radio" name="mode" value="single">
+                        <span class="mode-title">発光スペクトル（強度）</span>
+                        <span class="mode-desc">光源の光をそのまま測る。蛍光灯で波長の校正をするときもこれ。</span>
+                    </label>
+                    <label class="mode-option">
+                        <input type="radio" name="mode" value="same">
+                        <span class="mode-title">吸光度（1 枚の写真）</span>
+                        <span class="mode-desc">参照（ブランク）と試料のスペクトルが 1 枚の写真に並んでいる。</span>
+                    </label>
+                    <label class="mode-option">
+                        <input type="radio" name="mode" value="diff">
+                        <span class="mode-title">吸光度（2 枚の写真）</span>
+                        <span class="mode-desc">参照と試料を、同じ位置・同じ設定で 1 枚ずつ撮った。</span>
+                    </label>
                 </div>
             </section>
 
-            <section class="upload-section card">
-                <h2>画像アップロード</h2>
-                <div id="drop-zone-primary" class="drop-zone">
-                    <p id="primary-prompt">ここに画像をドラッグ＆ドロップ、またはクリックして選択</p>
-                    <input type="file" id="file-input-primary" accept="image/jpeg, image/png, .heic, .heif" hidden>
-                </div>
-                <div id="drop-zone-secondary" class="drop-zone hidden">
-                    <p>Sample画像をドラッグ＆ドロップ、またはクリックして選択</p>
-                    <input type="file" id="file-input-secondary" accept="image/jpeg, image/png, .heic, .heif" hidden>
-                </div>
+            <!-- ② 写真 -->
+            <section class="card" id="card-upload">
+                <h2><span class="num">2</span>写真を選ぶ</h2>
+                <label class="drop-zone" id="drop-primary">
+                    <input type="file" id="file-primary" accept="image/*,.heic,.heif" hidden>
+                    <span class="drop-title" id="drop-primary-title">スペクトルの写真</span>
+                    <span class="drop-sub" id="drop-primary-name">ここにドラッグ＆ドロップ、またはタップして選ぶ</span>
+                </label>
+                <label class="drop-zone hidden" id="drop-secondary">
+                    <input type="file" id="file-secondary" accept="image/*,.heic,.heif" hidden>
+                    <span class="drop-title">② 試料の写真</span>
+                    <span class="drop-sub" id="drop-secondary-name">ここにドラッグ＆ドロップ、またはタップして選ぶ</span>
+                </label>
+                <p class="note">撮影のこつ：明るすぎて白く飛ばないように露出を下げ、ピントと位置を固定して撮る。</p>
             </section>
 
-            <section class="calibration-section card">
-                <h2>キャリブレーション (Pixel → nm)</h2>
-                <div class="calib-inputs">
-                    <div class="calib-point">
-                        <label>点1 (Pixel): <input type="number" id="calib-p1" step="0.1"></label>
-                        <label>波長 (nm): <input type="number" id="calib-w1" value="435.8"></label>
-                        <button class="pick-btn" data-target="1">画像から取得</button>
-                    </div>
-                    <div class="calib-point">
-                        <label>点2 (Pixel): <input type="number" id="calib-p2" step="0.1"></label>
-                        <label>波長 (nm): <input type="number" id="calib-w2" value="546.1"></label>
-                        <button class="pick-btn" data-target="2">画像から取得</button>
-                    </div>
+            <!-- ③ 範囲 -->
+            <section class="card" id="card-roi">
+                <h2><span class="num">3</span>範囲の設定</h2>
+                <div class="field">
+                    <label for="direction">波長が並ぶ向き</label>
+                    <select id="direction">
+                        <option value="horizontal">横（左右に虹が並ぶ）</option>
+                        <option value="vertical">縦（上下に虹が並ぶ）</option>
+                    </select>
                 </div>
-                <button id="apply-calib-btn" class="primary-btn">校正適用 / 更新</button>
-                <button id="reset-calib-btn" class="secondary-btn">校正リセット</button>
+                <div class="field">
+                    <label for="shape">範囲の形</label>
+                    <select id="shape">
+                        <option value="rect">長方形（角で大きさ、丸いつまみで回転）</option>
+                        <option value="free">自由な四角形（4 隅を別々に動かす）</option>
+                    </select>
+                </div>
+                <button id="reset-roi-btn" class="secondary-btn" type="button">範囲を中央に戻す</button>
+                <details class="more">
+                    <summary>詳しい設定</summary>
+                    <div class="field">
+                        <label for="channel">明るさの計算</label>
+                        <select id="channel">
+                            <option value="mean">R・G・B の平均（おすすめ）</option>
+                            <option value="luma">輝度（人の目の感じ方）</option>
+                            <option value="max">R・G・B のうち最大</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="smooth">なめらかにする（移動平均）</label>
+                        <select id="smooth">
+                            <option value="1">しない</option>
+                            <option value="3">3 点</option>
+                            <option value="5">5 点</option>
+                            <option value="9">9 点</option>
+                            <option value="15">15 点</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="dark">黒レベル（光がないときの値。強度から引く）</label>
+                        <input type="number" id="dark" min="0" max="100" step="1" value="0" inputmode="numeric">
+                    </div>
+                    <label class="check abs-only"><input type="checkbox" id="show-intensity"> 吸光度のグラフに参照・試料の強度も表示</label>
+                </details>
+            </section>
+
+            <!-- ④ 校正 -->
+            <section class="card" id="card-calib">
+                <h2><span class="num">4</span>波長の校正</h2>
+                <p class="note">
+                    蛍光灯など、波長がわかっている輝線（グラフの鋭い山）を 2 本以上登録すると、横軸が波長 (nm) になります。
+                    校正は自動で保存され、次回も使われます（分光器とカメラの位置を変えなければ、そのまま使えます）。
+                </p>
+                <div class="calib-actions">
+                    <button id="add-point-btn" class="accent-btn" type="button">＋ グラフの山をクリックして追加</button>
+                    <button id="add-manual-btn" class="secondary-btn small" type="button">＋ 数値で追加</button>
+                </div>
+                <table class="calib-table">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>位置 (px)</th>
+                            <th>波長 (nm)</th>
+                            <th id="calib-col-res" class="hidden" title="式からのずれ">ずれ</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="calib-rows"></tbody>
+                </table>
+                <p class="empty" id="calib-empty">まだ点がありません。蛍光灯なら 435.8 nm（青）と 546.1 nm（緑）の山がわかりやすい。</p>
+                <label class="check"><input type="checkbox" id="calib-order"> 2 次式で校正する（3 点以上のとき）</label>
+                <p class="calib-status" id="calib-status"></p>
+                <button id="clear-calib-btn" class="secondary-btn small" type="button">校正を消す</button>
+                <datalist id="wl-presets"></datalist>
             </section>
         </div>
 
-        <div class="preview-panel">
-            <section class="canvas-section card">
-                <h2>画像プレビュー & 範囲選択</h2>
-                <p class="hint">ポイントをドラッグして解析範囲（矩形・斜め）を指定してください</p>
-                <div class="canvas-container" id="canvas-wrapper-primary">
-                    <canvas id="preview-canvas-primary"></canvas>
-                </div>
-                <div class="canvas-container hidden" id="canvas-wrapper-secondary">
-                    <canvas id="preview-canvas-secondary"></canvas>
-                </div>
-                <button id="extract-btn" class="primary-btn" disabled>スペクトル抽出</button>
+        <div class="col col-right">
+            <!-- 画像と範囲 -->
+            <section class="card" id="card-preview">
+                <h2>写真と解析範囲</h2>
+                <p class="hint" id="preview-hint">枠の中をドラッグで移動、白い丸で大きさ、色の丸で回転。点線に沿って波長が並びます。</p>
+                <div class="preview-empty" id="preview-empty">② で写真を選ぶと、ここに表示されます。</div>
+                <figure class="preview hidden" id="wrap-primary">
+                    <figcaption id="cap-primary"></figcaption>
+                    <canvas id="preview-primary"></canvas>
+                </figure>
+                <figure class="preview hidden" id="wrap-secondary">
+                    <figcaption>② 試料の写真</figcaption>
+                    <canvas id="preview-secondary"></canvas>
+                </figure>
             </section>
-        </div>
 
-        <div class="result-panel">
-            <section class="chart-section card">
-                <h2>解析結果</h2>
-                <div class="chart-container">
+            <!-- 結果 -->
+            <section class="card" id="card-result">
+                <div class="result-head">
+                    <h2><span class="num">5</span>結果</h2>
+                    <div class="summary" id="summary"></div>
+                </div>
+                <div class="pick-banner hidden" id="pick-banner">
+                    <span>校正に使う輝線（山）をグラフ上でクリック／タップ。近くの頂上に自動で合わせます。</span>
+                    <button id="pick-cancel" type="button">やめる</button>
+                </div>
+                <div class="chart-wrap" id="chart-wrap">
                     <canvas id="spectrum-chart"></canvas>
                 </div>
-                <div class="graph-controls">
-                    <button id="reset-zoom-btn" class="secondary-btn">元のサイズに戻す</button>
-                    <button id="zoom-in-btn" class="secondary-btn" aria-label="Zoom In">拡大 (＋)</button>
-                    <button id="zoom-out-btn" class="secondary-btn" aria-label="Zoom Out">縮小 (－)</button>
+                <ul class="warnings" id="warnings"></ul>
+                <div class="toolbar">
+                    <span class="tool-note">ドラッグで範囲を拡大（Shift＋ドラッグで移動、スマホは 2 本指）</span>
+                    <button id="zoom-in-btn" class="secondary-btn small" type="button">拡大</button>
+                    <button id="zoom-out-btn" class="secondary-btn small" type="button">縮小</button>
+                    <button id="reset-zoom-btn" class="secondary-btn small" type="button">全体表示</button>
                 </div>
-                <div class="export-actions">
-                    <button id="export-csv-btn" class="primary-btn" disabled>CSVダウンロード</button>
+                <div class="export">
+                    <button id="csv-btn" class="primary-btn" type="button" disabled>CSV で保存</button>
+                    <button id="png-btn" class="secondary-btn" type="button" disabled>グラフを画像で保存</button>
                 </div>
             </section>
         </div>
     </main>
 
-    <!-- Overlay loading -->
-    <div id="loading-overlay" class="overlay">
-        <div class="spinner"></div>
-        <p>OpenCV.js 読み込み中...</p>
-    </div>
+    <dialog id="help">
+        <h2>使い方</h2>
+        <ol>
+            <li><strong>測定の種類</strong>を選ぶ。初めては「発光スペクトル」で蛍光灯を撮った写真を使い、波長の校正をする。</li>
+            <li><strong>写真</strong>を選ぶ（JPEG・PNG・HEIC）。スマホではその場で撮影もできる。</li>
+            <li>写真の上の<strong>枠</strong>をスペクトルに重ねる。枠を動かすと、結果のグラフがすぐ更新される。</li>
+            <li><strong>波長の校正</strong>：「＋ グラフの山をクリックして追加」を押し、グラフの輝線をクリックして波長を入力する（2 本以上）。校正はこのブラウザに保存され、次回も使われる。</li>
+            <li><strong>吸光度</strong>：参照（水などのブランク）を通した光 I₀ と、試料を通した光 I から A = −log₁₀(I / I₀) を計算する。参照が暗すぎる位置は計算しない（グラフが途切れる）。</li>
+            <li><strong>保存</strong>：CSV（表計算ソフトで開ける）か、グラフの画像で保存する。</li>
+        </ol>
+        <p class="note">横軸の「位置」は写真の上の座標（px）です。範囲を動かしても同じ位置は同じ波長になるので、同じ撮り方なら校正を使い回せます。写真はこの端末の中だけで処理され、どこにも送られません。</p>
+        <form method="dialog"><button class="primary-btn">閉じる</button></form>
+    </dialog>
 
-    <script src="script.js"></script>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 
 </html>
