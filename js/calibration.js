@@ -87,8 +87,10 @@
         const st = SP.state;
         const body = SP.$('calib-rows');
         body.innerHTML = '';
+        const target = SP.state.calibTarget;
         st.calib.points.forEach((p, i) => {
             const tr = document.createElement('tr');
+            if (p === target) tr.classList.add('target');
             tr.innerHTML = `
                 <td class="num">${i + 1}</td>
                 <td><input type="number" step="0.1" inputmode="decimal" class="cal-pos" value="${Number.isFinite(p.pos) ? p.pos.toFixed(1) : ''}" aria-label="位置 ${i + 1}"></td>
@@ -99,6 +101,9 @@
                 p.pos = parseFloat(e.target.value); SP.onCalibChanged();
             });
             const wlIn = tr.querySelector('.cal-wl');
+            const choose = () => { if (SP.state.calibTarget !== p) { SP.state.calibTarget = p; markTarget(); } };
+            wlIn.addEventListener('focus', choose);
+            tr.querySelector('.cal-pos').addEventListener('focus', choose);
             wlIn.addEventListener('change', (e) => {
                 p.wl = parseFloat(e.target.value); SP.onCalibChanged();
             });
@@ -106,7 +111,6 @@
                 st.calib.points.splice(i, 1); SP.onCalibChanged();
             });
             body.appendChild(tr);
-            if (p._focus) { delete p._focus; setTimeout(() => wlIn.focus(), 0); }
         });
         SP.$('calib-empty').classList.toggle('hidden', st.calib.points.length > 0);
 
@@ -142,9 +146,20 @@
         body.querySelectorAll('.res').forEach(td => td.classList.toggle('hidden', !(fit.ok && !fit.exact)));
     };
 
+    // 選んでいる行の色だけ変える（表を作り直さない）
+    function markTarget() {
+        const t = SP.state.calibTarget;
+        SP.$('calib-rows').querySelectorAll('tr').forEach((tr, i) => {
+            tr.classList.toggle('target', SP.state.calib.points[i] === t);
+        });
+        SP.renderGuide();
+    }
+
     SP.addCalibPoint = (pos, wl) => {
-        SP.state.calib.points.push({ pos, wl: Number.isFinite(wl) ? wl : NaN, _focus: !Number.isFinite(wl) });
+        const p = { pos, wl: Number.isFinite(wl) ? wl : NaN };
+        SP.state.calib.points.push(p);
         SP.state.calib.points.sort((a, b) => (a.pos || 0) - (b.pos || 0));
+        SP.state.calibTarget = p;
         SP.onCalibChanged();
     };
 

@@ -48,13 +48,30 @@
         }
     };
 
+    // 上段の帯をグラフと一緒に描き直す。カーソルの縦線もグラフに引く
+    const stripSync = {
+        id: 'stripSync',
+        afterDatasetsDraw(c) {
+            const hx = SP._hoverPx;
+            const a = c.chartArea;
+            if (hx === null || !SP.state.result || hx < a.left || hx > a.right) return;
+            const ctx = c.ctx;
+            ctx.save();
+            ctx.strokeStyle = css('--muted');
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(hx + 0.5, a.top); ctx.lineTo(hx + 0.5, a.bottom); ctx.stroke();
+            ctx.restore();
+        },
+        afterDraw(c) { SP.drawStrip(c); }
+    };
+
     SP.initChart = () => {
         const canvas = SP.$('spectrum-chart');
         Chart.defaults.font.family = "system-ui, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif";
         chart = new Chart(canvas.getContext('2d'), {
             type: 'line',
             data: { datasets: [] },
-            plugins: [spectrumBand, calibMarks],
+            plugins: [spectrumBand, calibMarks, stripSync],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -68,7 +85,11 @@
                     y: { title: { display: true, text: '強度' } },
                     y2: { display: false, position: 'right', min: 0, max: 255, grid: { drawOnChartArea: false }, title: { display: true, text: '強度 (0–255)' } }
                 },
-                onClick: (e) => onChartClick(e),
+                onClick: (e) => { if (SP.state.pickMode) SP.pickAtPixel(e.x); },
+                onHover: (e) => {
+                    const nx = e.type === 'mouseout' ? null : e.x;
+                    if (nx !== SP._hoverPx) { SP._hoverPx = nx; SP.drawStrip(chart); }
+                },
                 plugins: {
                     legend: { labels: { boxWidth: 14 } },
                     tooltip: {
@@ -149,6 +170,7 @@
         chart.update('none');
     };
 
+    SP.redrawChart = () => chart && chart.draw();
     SP.resetZoom = () => chart && chart.resetZoom();
     SP.zoomBy = (f) => chart && chart.zoom(f);
     SP.chartImage = () => chart && chart.toBase64Image('image/png', 1);
@@ -157,19 +179,23 @@
         SP.state.pickMode = on;
         SP.$('pick-banner').classList.toggle('hidden', !on);
         SP.$('add-point-btn').classList.toggle('active', on);
-        SP.$('chart-wrap').classList.toggle('picking', on);
+        SP.$('chart-stack').classList.toggle('picking', on);
+        if (on) { SP.state.guideOpen = true; SP.renderGuide(); }
         if (chart) {
             chart.options.plugins.zoom.zoom.drag.enabled = !on;
             chart.update('none');
         }
     };
 
-    // ===== 校正用にグラフ上の輝線をクリック =====
-    function onChartClick(e) {
+    // ===== 校正用にグラフ（または帯）の輝線をクリック =====
+    // px：グラフのキャンバス上の x（CSS px）
+    SP.pickAtPixel = (px) => {
         const st = SP.state;
-        if (!st.pickMode || !st.result) return;
+        if (!st.pickMode || !st.result || !chart) return;
+        const a = chart.chartArea;
+        if (px < a.left || px > a.right) return;
         const r = st.result;
-        const xVal = chart.scales.x.getValueForPixel(e.x);
+        const xVal = chart.scales.x.getValueForPixel(px);
         const cal = SP.isCalibrated();
         // いちばん近いデータの番号
         let best = 0, bd = Infinity;
@@ -196,6 +222,6 @@
         }
         SP.setPickMode(false);
         SP.addCalibPoint(pos);
-        SP.toast(`位置 ${pos.toFixed(1)} px を登録しました。波長を入力してください（候補から選べます）。`);
-    }
+        SP.toast(`位置 ${pos.toFixed(1)} px を登録しました。見本の同じ色の線をタップすると波長が入ります。`);
+    };
 })(window.SP);

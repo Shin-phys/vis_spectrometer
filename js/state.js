@@ -24,6 +24,9 @@
         smooth: 1,               // 移動平均の点数（1 = なし）
         dark: 0,                 // 黒レベル（真っ暗なときの値）
         showIntensity: false,    // 吸光度のとき、参照・試料の強度も表示
+        brightStrip: true,       // グラフの上の帯を明るく表示（表示だけ。計算には使わない）
+        guideOpen: false,        // 蛍光灯の見本を表示
+        calibTarget: null,       // 見本をタップしたとき波長を入れる校正の点
         images: { primary: null, secondary: null },
         // 範囲は画像の座標 [TL, TR, BR, BL]
         rois: { single: {}, same: {}, diff: {} },
@@ -52,7 +55,7 @@
         SP._savedRoisRel = merged;
         SP.store.set(STORE_KEY, {
             mode: st.mode, direction: st.direction, shape: st.shape,
-            channel: st.channel, smooth: st.smooth, dark: st.dark, showIntensity: st.showIntensity,
+            channel: st.channel, smooth: st.smooth, dark: st.dark, showIntensity: st.showIntensity, brightStrip: st.brightStrip,
             calib: { points: st.calib.points, order: st.calib.order },
             roisRel: merged
         });
@@ -68,7 +71,7 @@
         const saved = SP.store.get(STORE_KEY, null);
         if (!saved) return;
         const st = SP.state;
-        for (const k of ['mode', 'direction', 'shape', 'channel', 'smooth', 'dark', 'showIntensity']) {
+        for (const k of ['mode', 'direction', 'shape', 'channel', 'smooth', 'dark', 'showIntensity', 'brightStrip']) {
             if (saved[k] !== undefined) st[k] = saved[k];
         }
         if (!SP.MODES[st.mode]) st.mode = 'single';

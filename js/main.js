@@ -16,6 +16,8 @@
         initTheme();
         bindControls();
         SP.fillPresetList();
+        SP.setupGuide();
+        SP.setupStripEvents();
         if (typeof Chart !== 'undefined') SP.initChart();
         setupUpload('primary');
         setupUpload('secondary');
@@ -23,8 +25,9 @@
         SP.setupPreviewEvents('secondary', liveUpdate, afterEdit);
         syncControls();
         SP.renderCalibration();
+        SP.renderGuide();
         updateSteps();
-        window.addEventListener('resize', SP.debounce(() => SP.redrawPreviews(), 150));
+        window.addEventListener('resize', SP.debounce(() => { SP.redrawPreviews(); SP.redrawChart(); }, 150));
     }
 
     // ===== 明るさ（ライト・ダーク） =====
@@ -74,6 +77,7 @@
         $('smooth').addEventListener('change', (e) => { st.smooth = parseInt(e.target.value, 10) || 1; refresh(); });
         $('dark').addEventListener('change', (e) => { st.dark = Math.max(0, parseFloat(e.target.value) || 0); refresh(); });
         $('show-intensity').addEventListener('change', (e) => { st.showIntensity = e.target.checked; SP.renderChart(); SP.saveState(); });
+        $('bright-strip').addEventListener('change', (e) => { st.brightStrip = e.target.checked; SP.redrawChart(); SP.saveState(); });
 
         $('add-point-btn').addEventListener('click', () => {
             if (!st.result) { SP.toast('先に写真を選んで、グラフを出してください。', 'warn'); return; }
@@ -87,6 +91,7 @@
             if (!st.calib.points.length) return;
             if (!confirm('校正の点をすべて消しますか？')) return;
             st.calib.points = [];
+            st.calibTarget = null;
             SP.onCalibChanged();
         });
 
@@ -108,6 +113,7 @@
         $('smooth').value = String(st.smooth);
         $('dark').value = st.dark;
         $('show-intensity').checked = st.showIntensity;
+        $('bright-strip').checked = st.brightStrip;
         document.querySelectorAll('.abs-only').forEach(el => el.classList.toggle('hidden', st.mode === 'single'));
 
         const titles = { single: 'スペクトルの写真', same: '参照と試料が並んだ写真', diff: '① 参照（ブランク）の写真' };
@@ -241,7 +247,7 @@
         if (mode === 'single') {
             const p = prof('sam');
             const sam = sub(p.val);
-            st.result = { kind: 'intensity', pos: p.pos, sam, satSam: p.sat };
+            st.result = { kind: 'intensity', pos: p.pos, sam, satSam: p.sat, strips: [{ ...p.strip, label: '' }] };
             satWarn(p.sat, 'この範囲', warns);
             darkWarn(sam, 'スペクトル', warns);
         } else {
@@ -257,7 +263,10 @@
             for (let i = 0; i < I0.length; i++) {
                 abs[i] = I0[i] >= MIN_REF ? -Math.log10(Math.max(I[i], 0.5) / I0[i]) : NaN;
             }
-            st.result = { kind: 'absorbance', pos: al.pos, ref: I0, sam: I, abs };
+            st.result = {
+                kind: 'absorbance', pos: al.pos, ref: I0, sam: I, abs,
+                strips: [{ ...ref.strip, label: '参照' }, { ...sam.strip, label: '試料' }]
+            };
             satWarn(al.satA, '参照', warns);
             satWarn(al.satB, '試料', warns);
             darkWarn(I0, '参照', warns);
@@ -309,6 +318,7 @@
     // 校正が変わったとき
     SP.onCalibChanged = () => {
         SP.renderCalibration();
+        SP.renderGuide();
         SP.renderChart();
         $('summary').innerHTML = summaryText();
         SP.saveState();
